@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сканер QR-кодов</title>
-    <!-- Подключение Telegram Web App SDK -->
+    <!-- Подключение официального SDK Telegram -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
         body {
-            font-family: sans-serif;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -17,8 +17,10 @@
             margin: 0;
             background-color: var(--tg-theme-bg-color, #ffffff);
             color: var(--tg-theme-text-color, #000000);
+            padding: 20px;
+            box-sizing: border-box;
         }
-        #scan-button {
+        button {
             padding: 15px 30px;
             font-size: 18px;
             border: none;
@@ -26,53 +28,101 @@
             background-color: var(--tg-theme-button-color, #2481cc);
             color: var(--tg-theme-button-text-color, #ffffff);
             cursor: pointer;
+            transition: opacity 0.2s;
+            width: 100%;
+            max-width: 300px;
+        }
+        button:hover {
+            opacity: 0.8;
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
         }
         #result {
             margin-top: 20px;
             font-size: 16px;
-            word-break: break-all;
+            padding: 15px;
+            border-radius: 8px;
+            background-color: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            width: 100%;
+            max-width: 300px;
             text-align: center;
+            word-break: break-all;
+            min-height: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
         }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
     </style>
 </head>
 <body>
-    <h1>Сканирование QR-кода</h1>
-    <button id="scan-button">Открыть сканер</button>
-    <div id="result"></div>
+
+    <h2>Проверка объекта</h2>
+    <button id="scan-btn">📷 Сканировать QR-код</button>
+    <div id="result">Здесь появится результат...</div>
 
     <script>
+        // 1. Инициализация Telegram Web App
         const tg = window.Telegram.WebApp;
-// Сообщаем Telegram, что приложение готово
-tg.ready();
+        tg.ready(); 
+        tg.expand(); 
 
-const scanButton = document.getElementById('scan-button');
-const resultDiv = document.getElementById('result');
+        const scanBtn = document.getElementById('scan-btn');
+        const resultDiv = document.getElementById('result');
 
-scanButton.addEventListener('click', () => {
-    // Вызов встроенного сканера
-    tg.showScanQrPopup(
-        { text: "Наведите камеру на QR-код объекта" },
-        (qrText) => {
-            // Эта функция вызывается, когда QR-код успешно распознан
-            console.log("Считанный текст:", qrText);
-            
-            // Отображаем результат на странице
-            resultDiv.textContent = `Результат: ${qrText}`;
-            
-            // Отправляем данные в вашу систему (например, в Бипиум)
-            sendDataToBackend(qrText);
-            
-            // Возвращаем true, чтобы автоматически закрыть попап сканера
-            return true; 
+        // ВАША ССЫЛКА ИЗ БИПИУМА (ШЛЮЗ ДЛЯ TELEGRAM)
+        const webhookUrl = 'https://opss.tg.bpium.ru/api/webrequest/qr-webhook?async=true'; 
+
+        scanBtn.addEventListener('click', () => {
+            tg.showScanQrPopup(
+                { text: "Наведите камеру на QR-код" },
+                function(qrText) {
+                    // Блокируем кнопку, чтобы не нажали дважды
+                    scanBtn.disabled = true;
+                    resultDiv.innerHTML = `⏳ Отправка данных в базу...`;
+                    
+                    // Получаем ID пользователя из Telegram (кто сканирует)
+                    const userId = tg.initDataUnsafe?.user?.id || "unknown";
+
+                    // Отправляем данные в Бипиум
+                    sendDataToBackend(qrText, userId);
+                    
+                    return true; // Закрываем сканер
+                }
+            );
+        });
+
+        async function sendDataToBackend(objectCode, telegramId) {
+            try {
+                const response = await fetch(webhookUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        object_id: objectCode,      // Передаем как object_id (как настроено в Бипиуме)
+                        telegram_id: telegramId,    // Передаем как telegram_id
+                        timestamp: new Date().toISOString()
+                    })
+                });
+
+                if (response.ok) {
+                    resultDiv.innerHTML = `<span class="success">✅ Успешно!</span><br>Объект: <b>${objectCode}</b><br>Данные отправлены в Бипиум.`;
+                } else {
+                    throw new Error('Ошибка сервера: ' + response.status);
+                }
+            } catch (error) {
+                console.error('Ошибка:', error);
+                resultDiv.innerHTML = `<span class="error">❌ Ошибка отправки!</span><br>Проверьте интернет или настройки вебхука.`;
+            } finally {
+                // Разблокируем кнопку через 3 секунды
+                setTimeout(() => { scanBtn.disabled = false; }, 3000);
+            }
         }
-    );
-});
-
-function sendDataToBackend(data) {
-    // Здесь будет код для отправки данных в Бипиум
-    console.log("Отправка данных в Бипиум:", data);
-    // Пример: fetch('https://ваш-вебхук.bpium.ru', { method: 'POST', body: ... });
-}
     </script>
 </body>
 </html>
